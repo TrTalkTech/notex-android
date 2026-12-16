@@ -13,6 +13,7 @@ import app.notex.data.toNote
 import app.notex.notes.NoteArchiveExport
 import app.notex.notes.NoteMarkup
 import app.notex.notes.NoteSync
+import app.notex.notes.StartNote
 import app.notex.notes.TaskMeta
 import app.notex.sync.AppSettingsSync
 import app.notex.sync.S3AutoSync
@@ -95,12 +96,21 @@ class NoteViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            seedStartNote()
             while (isActive) {
                 maybeAutoS3()
                 val state = s3State.value
                 delay(S3AutoSync.nextDelayMs(state.verified, state.lastSync, System.currentTimeMillis()))
             }
         }
+    }
+
+    private suspend fun seedStartNote() {
+        if (uiPrefs.getBoolean(START_NOTE_SEEDED, false)) return
+        if (dao.allNotes().isEmpty()) {
+            persistNote(StartNote.entity(System.currentTimeMillis()))
+        }
+        uiPrefs.edit().putBoolean(START_NOTE_SEEDED, true).apply()
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -434,5 +444,9 @@ class NoteViewModel(app: Application) : AndroidViewModel(app) {
                 s3Running.set(false)
             }
         }
+    }
+
+    private companion object {
+        const val START_NOTE_SEEDED = "start_note_seeded"
     }
 }
