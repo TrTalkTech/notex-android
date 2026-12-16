@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+tools/s3-user-vault/
+tools/run-logs/
+__pycache__/
+*.pyc
+keystore.properties
+*.jks
+*.keystore
+*.apk

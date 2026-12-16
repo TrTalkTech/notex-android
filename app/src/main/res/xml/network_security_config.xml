@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Sync endpoints are typed by the user and may be plain HTTP (local MinIO). No host is hardcoded. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
