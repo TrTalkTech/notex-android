@@ -13,4 +13,10 @@
 
 Живые тесты MinIO пропускаются, пока не задан `NOTEX_MINIO_SECRET`.
 
+Подписанный release: скопируйте `keystore.properties.example` в `keystore.properties` и укажите keystore. Пароли и файл ключа в git не входят.
+
+```bash
+./gradlew assembleRelease
+```
+
 Поддержка: support@laktapp.ru
