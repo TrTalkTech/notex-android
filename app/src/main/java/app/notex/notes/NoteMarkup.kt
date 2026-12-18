@@ -415,7 +415,18 @@ object NoteMarkup {
     }
 
     /**
-     * Replace the plain text of one line without touching kind/indent/checked.
+     * Body text that is only a markdown number marker: `1.` or `1. item`.
+     * `1.5` and `see 1. item` do not match. The returned string is the item
+     * text after the marker; empty when the user has only typed the marker.
+     */
+    fun typedNumberRemainder(plain: String): String? {
+        val match = TYPED_NUMBER.matchEntire(plain) ?: return null
+        return match.groups[2]?.value ?: ""
+    }
+
+    /**
+     * Replace the plain text of one line. Kind stays put, except a body line
+     * that the user just typed as `1.` / `1. text` becomes a numbered item.
      * Newlines are stripped — use [splitLine] for Enter.
      */
     fun editLineText(
@@ -431,12 +442,18 @@ object NoteMarkup {
                     NoteLine(runs = if (text.isEmpty()) emptyList() else listOf(NoteRun(text, typing ?: NoteStyle()))),
                 ),
             )
-            return LineCaret(next, 0, text.length)
+            return promoteTypedNumber(LineCaret(next, 0, text.length))
         }
         val index = lineIndex.coerceIn(0, doc.lines.lastIndex)
         val line = doc.lines[index]
-        val incoming = normalizeBreaks(newPlain).replace("\n", "")
+        var incoming = normalizeBreaks(newPlain).replace("\n", "")
         val old = line.plain()
+        // The space in "1. item" is the marker, not the first character of the item.
+        if (line.kind == NoteLineKind.Number && old.isEmpty() &&
+            (incoming.startsWith(' ') || incoming.startsWith('\t'))
+        ) {
+            incoming = incoming.drop(1)
+        }
         if (incoming == old) return LineCaret(doc, index, incoming.length)
         // Pass a collapsed caret at the end of the old plain text — not a full-line
         // selection. Claiming (0, old.length) makes resolve() treat every keystroke as a
@@ -448,7 +465,43 @@ object NoteMarkup {
         lines[index] = line.copy(runs = newRuns)
         val next = NoteDoc(lines)
         val caret = edited.cursor.coerceIn(0, lines[index].plain().length)
-        return LineCaret(next, index, caret)
+        return promoteTypedNumber(LineCaret(next, index, caret))
+    }
+
+    private val TYPED_NUMBER = Regex("""^(\d{1,9})\.(?:[ \t](.*))?$""")
+
+    private fun promoteTypedNumber(caret: LineCaret): LineCaret {
+        val line = caret.doc.lines.getOrNull(caret.line) ?: return caret
+        if (line.kind != NoteLineKind.Body) return caret
+        val plain = line.plain()
+        val remainder = typedNumberRemainder(plain) ?: return caret
+        val prefix = plain.length - remainder.length
+        val lines = caret.doc.lines.toMutableList()
+        lines[caret.line] = line.copy(
+            kind = NoteLineKind.Number,
+            checked = false,
+            runs = dropPlainPrefix(line.runs, prefix),
+        )
+        val offset = (caret.offset - prefix).coerceIn(0, remainder.length)
+        return LineCaret(NoteDoc(lines), caret.line, offset)
+    }
+
+    private fun dropPlainPrefix(runs: List<NoteRun>, count: Int): List<NoteRun> {
+        if (count <= 0) return runs
+        var left = count
+        val out = ArrayList<NoteRun>(runs.size)
+        for (run in runs) {
+            if (left <= 0) {
+                out += run
+            } else if (run.text.length <= left) {
+                left -= run.text.length
+            } else {
+                val kept = run.text.substring(left)
+                left = 0
+                if (kept.isNotEmpty()) out += run.copy(text = kept)
+            }
+        }
+        return out
     }
 
     fun splitLine(doc: NoteDoc, lineIndex: Int, localOffset: Int): LineCaret {
