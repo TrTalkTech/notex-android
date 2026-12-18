@@ -754,9 +754,11 @@ private fun NoteDocument(
     val colors = MaterialTheme.colorScheme
     val titleFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val scroll = rememberScrollState()
     val reveal = remember(scroll) { NoteRevealHost(scroll) }
     var titleField by remember(noteId) { mutableStateOf(TextFieldValue(title)) }
+    var titleGate by remember(noteId) { mutableStateOf(NoteTitleTyping.State()) }
     var bodyFocused by remember { mutableStateOf(false) }
     var tableFocused by remember { mutableStateOf(false) }
     var grabFocus by remember { mutableIntStateOf(-1) }
@@ -1045,28 +1047,66 @@ private fun NoteDocument(
                 if (showHeading) BasicTextField(
                     value = titleField,
                     onValueChange = { value ->
-                        titleField = value
-                        if (NoteFieldEcho.shouldDeferDocCommit(value.composition?.takeIf { it.length > 0 } != null)) {
+                        val step = NoteTitleTyping.reduce(titleGate, title, value.text)
+                        val composing = value.composition?.takeIf { it.length > 0 } != null
+                        if (!step.focusBody && NoteFieldEcho.shouldDeferDocCommit(composing)) {
+                            titleField = value
                             return@BasicTextField
                         }
-                        val split = value.text.indexOf('\n')
-                        if (split >= 0) {
-                            onTitle(value.text.substring(0, split))
-                            val rest = value.text.substring(split + 1)
-                            val first = page.blocks.firstOrNull() as? NoteBlock.Text
-                            if (rest.isNotEmpty() && first != null) {
-                                onPage(NoteMarkup.replaceText(page, 0, NoteMarkup.prepend(first.doc, rest)))
+                        titleGate = step.state
+                        titleField = TextFieldValue(step.field, TextRange(step.field.length))
+                        val tail = step.insert
+                        if (tail != null) {
+                            val firstIndex = page.blocks.indexOfFirst { it is NoteBlock.Text }
+                            val first = page.blocks.getOrNull(firstIndex) as? NoteBlock.Text
+                            if (first != null) {
+                                val placed = NoteTitleTyping.insertTail(first.doc, tail)
+                                onPage(NoteMarkup.replaceText(page, firstIndex, placed.doc))
+                                val row = placed.line.coerceIn(0, placed.doc.lines.lastIndex)
+                                val local = placed.offset.coerceIn(0, placed.doc.lines[row].plain().length)
+                                selection = TextRange(NoteMarkup.visualOffset(placed.doc, row, local))
+                                grabLine = row
+                                grabAtEnd = local >= placed.doc.lines[row].plain().length
                             }
+                        }
+                        if (step.title != null && step.title != title) onTitle(step.title)
+                        if (step.focusBody) {
                             onActive(0)
-                        } else {
-                            onTitle(value.text)
+                            if (tail == null) {
+                                grabLine = 0
+                                grabAtEnd = false
+                                selection = TextRange(0)
+                            }
+                            grabFocus = 0
+                            focusManager.clearFocus(force = true)
+                            keyboard?.show()
                         }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)
                         .focusRequester(titleFocus)
-                        .onFocusChanged { if (it.isFocused) onEditing(true) },
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || event.key != Key.Enter) {
+                                return@onPreviewKeyEvent false
+                            }
+                            val step = NoteTitleTyping.reduce(titleGate, title, titleField.text + "\n")
+                            titleGate = step.state
+                            titleField = TextFieldValue(step.field, TextRange(step.field.length))
+                            if (step.title != null && step.title != title) onTitle(step.title)
+                            onActive(0)
+                            grabLine = 0
+                            grabAtEnd = false
+                            selection = TextRange(0)
+                            grabFocus = 0
+                            focusManager.clearFocus(force = true)
+                            keyboard?.show()
+                            true
+                        }
+                        .onFocusChanged {
+                            if (it.isFocused && !titleGate.leaving) onEditing(true)
+                            if (it.isFocused && titleGate.leaving) titleGate = NoteTitleTyping.State()
+                        },
                     textStyle = titleStyle,
                     singleLine = false,
                     readOnly = !editing,
@@ -1085,7 +1125,7 @@ private fun NoteDocument(
                         },
                     ),
                     decorationBox = { inner ->
-                        Box {
+                        Box(Modifier.fillMaxWidth()) {
                             if (titleField.text.isEmpty()) {
                                 Text("Заголовок", style = titleStyle, color = colors.onSurfaceVariant)
                             }
@@ -1485,6 +1525,7 @@ private fun NoteLineEditor(
             },
             modifier = Modifier
                 .weight(1f)
+                .fillMaxWidth()
                 .heightIn(min = 28.dp)
                 .focusRequester(focus)
                 .onGloballyPositioned { coords ->

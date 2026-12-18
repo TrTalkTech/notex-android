@@ -119,4 +119,73 @@ class NoteLineEditTest {
         assertEquals("млоко", edited.doc.lines.single().plain())
         assertEquals(1, edited.offset)
     }
+
+    @Test
+    fun lineEdit011DotAfterOneBecomesNumberedItem() {
+        val doc = NoteDoc(listOf(NoteLine()))
+        val edited = NoteMarkup.editLineText(doc, 0, "1.", null)
+        assertEquals(NoteLineKind.Number, edited.doc.lines.single().kind)
+        assertEquals("", edited.doc.lines.single().plain())
+        assertEquals(0, edited.offset)
+        assertEquals("1. ", NoteMarkup.serialize(edited.doc))
+    }
+
+    @Test
+    fun lineEdit012NumberSpaceTextBecomesItem() {
+        val doc = NoteDoc(listOf(NoteLine()))
+        val edited = NoteMarkup.editLineText(doc, 0, "1. пункт", null)
+        assertEquals(NoteLineKind.Number, edited.doc.lines.single().kind)
+        assertEquals("пункт", edited.doc.lines.single().plain())
+        assertEquals("пункт".length, edited.offset)
+        assertEquals("1. пункт", NoteMarkup.serialize(edited.doc))
+    }
+
+    @Test
+    fun lineEdit013DecimalDoesNotBecomeList() {
+        val doc = NoteDoc(listOf(NoteLine()))
+        val edited = NoteMarkup.editLineText(doc, 0, "1.5", null)
+        assertEquals(NoteLineKind.Body, edited.doc.lines.single().kind)
+        assertEquals("1.5", edited.doc.lines.single().plain())
+    }
+
+    @Test
+    fun lineEdit014NumberInsideSentenceStaysBody() {
+        val doc = NoteDoc(listOf(NoteLine(runs = listOf(NoteRun("см")))))
+        val edited = NoteMarkup.editLineText(doc, 0, "см 1. пункт", null)
+        assertEquals(NoteLineKind.Body, edited.doc.lines.single().kind)
+        assertEquals("см 1. пункт", edited.doc.lines.single().plain())
+    }
+
+    @Test
+    fun lineEdit015ExistingBulletKeepsKind() {
+        val doc = NoteDoc(listOf(NoteLine(NoteLineKind.Bullet, runs = listOf(NoteRun("был")))))
+        val edited = NoteMarkup.editLineText(doc, 0, "1. новый", null)
+        assertEquals(NoteLineKind.Bullet, edited.doc.lines.single().kind)
+        assertEquals("1. новый", edited.doc.lines.single().plain())
+    }
+
+    @Test
+    fun lineEdit017SpaceAfterMarkerIsNotItemText() {
+        val promoted = NoteMarkup.editLineText(NoteDoc(listOf(NoteLine())), 0, "1.", null)
+        val spaced = NoteMarkup.editLineText(promoted.doc, 0, " ", null)
+        assertEquals(NoteLineKind.Number, spaced.doc.lines.single().kind)
+        assertEquals("", spaced.doc.lines.single().plain())
+        val word = NoteMarkup.editLineText(promoted.doc, 0, " First", null)
+        assertEquals("First", word.doc.lines.single().plain())
+        assertEquals("1. First", NoteMarkup.serialize(word.doc))
+    }
+
+    @Test
+    fun lineEdit016SecondNumberContinuesList() {
+        val doc = NoteDoc(
+            listOf(
+                NoteLine(NoteLineKind.Number, runs = listOf(NoteRun("первый"))),
+                NoteLine(),
+            ),
+        )
+        val edited = NoteMarkup.editLineText(doc, 1, "2. второй", null)
+        assertEquals(NoteLineKind.Number, edited.doc.lines[1].kind)
+        assertEquals("второй", edited.doc.lines[1].plain())
+        assertEquals("1. первый\n2. второй", NoteMarkup.serialize(edited.doc))
+    }
 }
